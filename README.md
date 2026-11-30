@@ -13,6 +13,9 @@ Shared library for all game plugins in this repository.
 | `hint.lua` | Hint button machinery — `Hint.install(BoardClass, spec)` gives a board `findHint`/`applyHint`; `ScreenBase:onHint` drives the two-tap reveal |
 | `grid_widget_base.lua` | Base grid board widget — sizing, fonts, tap + long-press, refresh |
 | `grid_utils.lua` | Grid / table utilities — create, copy, shuffle, map, filter |
+| `grid_topology.lua` | Neighbours of a cell on square (4), king (8) or hexagonal (6) grids, with wrapped edges and missing cells; board shapes (`shapeMask`) and `hexDistance`. Pure logic. |
+| `hex_grid.lua` | Pointy-top hexagon boards in offset rows: `layout` (fit a box), `center`, `cellAt` (tap → cell), corners/edges, `fillPolygon`, `paintCell`, `paintEdge`, `paintSegment`. |
+| `hex_widget_base.lua` | Base widget for hexagon boards — sizing to a box, tap / long-press to cell, refresh (hexagonal counterpart of `GridWidgetBase`). |
 | `undo_stack.lua` | Generic undo stack with optional max size and serialization |
 | `timer.lua` | Elapsed-time tracker with MM:SS formatting and persistence |
 | `score_tracker.lua` | Current score + best score persistence via plugin settings |

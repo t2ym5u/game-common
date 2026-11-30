@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.21.0] - 2026-11-30
+
+### Added
+- `grid_topology.lua`: which cell touches which, for square (4), king (8)
+  and hexagonal (6) grids, with optional wrapped edges and missing cells
+  (`mask`), plus board shapes (`shapeMask`: cross, ring, diamond, hexagon)
+  and `hexDistance`. Generators and solvers ask it for neighbours instead of
+  hard-coding them.
+- `hex_grid.lua`: geometry and drawing of a board of pointy-top hexagons in
+  offset rows: fitting layout, cell centres, the cell under a tap, corners
+  and edges, polygon fill, cell outline, thick segments.
+- `hex_widget_base.lua`: the hexagonal counterpart of `GridWidgetBase`
+  (sizing to a box, tap and long-press to a cell, holes of shaped boards
+  ignored, refresh).
+
 ## [1.20.0] - 2026-11-24
 
 ### Added

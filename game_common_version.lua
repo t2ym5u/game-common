@@ -7,10 +7,10 @@
 -- (the spec checks the list against the directory too).
 return {
     lib     = "game-common",
-    version = "1.20.0",
+    version = "1.21.0",
     modules = {
         "daily_seed", "duo", "game_categories", "games_menu", "gen_progress",
-        "grid_utils", "grid_widget_base", "hint", "i18n", "keyboard_widget",
+        "grid_topology", "grid_utils", "grid_widget_base", "hex_grid", "hex_widget_base", "hint", "i18n", "keyboard_widget",
         "menu_helper", "party", "plugin_base", "score_tracker", "screen_base",
         "seen_history", "settings_dialog", "stats_exporter", "timer",
         "undo_stack",
