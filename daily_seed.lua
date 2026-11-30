@@ -6,6 +6,7 @@
 --   local rng  = DailySeed.rng(seed)     -- function() → [0, 1)
 --   local n    = math.floor(rng() * 10)  -- random 0–9
 --   DailySeed.run("nurikabe", function() board:generate() end)
+--   local board_id = DailySeed.pick("lightsout", { "square", "hex", ... })
 
 local DailySeed = {}
 
@@ -35,6 +36,23 @@ end
 -- would throw the daily seed away, so math.randomseed is a no-op meanwhile.
 -- Afterwards the clock seeds math.random again, so the next "New game" is not
 -- today's puzzle a second time.
+-- The item of `list` for today: one after the other from day to day, from
+-- a starting point that depends on `key`, the same on every device. Draws
+-- nothing from math.random, so the puzzle built afterwards is the one the
+-- day's seed gives (on a day that picks the classic board, the very grid
+-- it always was).
+function DailySeed.pick(key, list, day)
+    local h = 0
+    for i = 1, #key do
+        h = (h * 31 + key:byte(i)) % 1000003
+    end
+    day = day or DailySeed.today()
+    -- Day numbers jump at New Year (2026365 -> 2027001): count days instead.
+    local year, doy = math.floor(day / 1000), day % 1000
+    local days = (year - 2000) * 366 + doy
+    return list[(days + h) % #list + 1]
+end
+
 function DailySeed.run(key, fn)
     local h = 0
     for i = 1, #key do

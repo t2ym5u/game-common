@@ -56,3 +56,28 @@ describe("DailySeed.run", function()
     end)
 
 end)
+
+describe("DailySeed.pick", function()
+    local LIST = { "square", "square_wrap", "hex" }
+
+    it("is the same for a key and a day, and draws nothing from math.random", function()
+        math.randomseed(42)
+        local before = draws(3)
+        math.randomseed(42)
+        local a = DailySeed.pick("netwalk", LIST, 2026334)
+        local b = DailySeed.pick("netwalk", LIST, 2026334)
+        assert.are.equal(a, b)
+        assert.are.equal(before, draws(3))
+    end)
+
+    it("goes through the whole list on consecutive days", function()
+        local seen = {}
+        for day = 2026334, 2026336 do seen[DailySeed.pick("netwalk", LIST, day)] = true end
+        for _, id in ipairs(LIST) do assert.is_true(seen[id], id) end
+    end)
+
+    it("defaults to today, and keeps rotating across New Year", function()
+        assert.is_not_nil(DailySeed.pick("x", LIST))
+        assert.are_not.equal(DailySeed.pick("x", LIST, 2026365), DailySeed.pick("x", LIST, 2027001))
+    end)
+end)

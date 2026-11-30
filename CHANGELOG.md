@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.22.0] - 2026-11-30
+
+### Added
+- `DailySeed.pick(key, list[, day])`: the item of the list for today, one
+  after the other from day to day, the same on every device, drawing
+  nothing from math.random.
+- `ScreenBase:dailyPick(list)`: while a Daily Challenge is being built,
+  the day's board from the list (nil otherwise), so a game with several
+  boards can give everyone the same one that day.
+
 ## [1.21.0] - 2026-11-30
 
 ### Added

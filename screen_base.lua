@@ -702,9 +702,21 @@ function ScreenBase:onDailyGame()
     -- "reader"/"filemanager", which would give two daily grids.
     local plugin = self.plugin
     local key = plugin and (plugin.getPluginId and plugin:getPluginId() or plugin.name) or ""
-    DailySeed.run(key, function()
+    self.daily_key = key
+    local ok, err = pcall(DailySeed.run, key, function()
         self:onNewGame()
     end)
+    self.daily_key = nil
+    if not ok then error(err, 0) end
+end
+
+-- While a Daily Challenge is being built (onDailyGame), the board of the
+-- day from `list` (DailySeed.pick: the same for everyone today); nil
+-- otherwise, so a game's newBoard() keeps the player's choice:
+--   local variant = self:dailyPick(VARIANT_IDS) or self.plugin:getSetting("variant", "square")
+function ScreenBase:dailyPick(list)
+    if not self.daily_key then return nil end
+    return DailySeed.pick(self.daily_key .. "/board", list)
 end
 
 function ScreenBase:makeDailyButtonConfig()
