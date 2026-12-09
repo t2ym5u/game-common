@@ -35,6 +35,10 @@ local S = {
     -- Common buttons
     -- -----------------------------------------------------------------------
     ["New game"]    = { fr = "Nouvelle partie", es = "Nueva partida", de = "Neues Spiel" },
+    -- plugin_base.lua: a saved game this version cannot open
+    ["This game could not be opened: its saved game may come from another version."] = { fr = "Ce jeu n'a pas pu s'ouvrir : sa partie sauvegardée vient peut-être d'une autre version.", es = "No se pudo abrir este juego: su partida guardada puede ser de otra versión.", de = "Dieses Spiel konnte nicht geöffnet werden: Der Spielstand stammt vielleicht aus einer anderen Version." },
+    ["Delete the saved game and start a new one? Settings and statistics are kept."] = { fr = "Supprimer la partie sauvegardée et en commencer une nouvelle ? Les réglages et les statistiques sont conservés.", es = "¿Borrar la partida guardada y empezar una nueva? Se conservan los ajustes y las estadísticas.", de = "Spielstand löschen und ein neues Spiel beginnen? Einstellungen und Statistiken bleiben erhalten." },
+    ["This game could not be opened."] = { fr = "Ce jeu n'a pas pu s'ouvrir.", es = "No se pudo abrir este juego.", de = "Dieses Spiel konnte nicht geöffnet werden." },
     ["Daily Challenge"] = { fr = "Défi du jour", es = "Desafío diario", de = "Tägliche Herausforderung" },
     ["New"]         = { fr = "Nouveau", es = "Nuevo", de = "Neu" },
     ["Close"]       = { fr = "Fermer", es = "Cerrar", de = "Schließen" },

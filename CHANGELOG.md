@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.23.0] - 2026-12-09
+
+### Added
+- `ScreenBase:repaintPart(widget[, mode])`: repaints one widget (a clock)
+  and refreshes its rectangle only, without a flash, instead of the whole
+  screen's widget tree. For anything that changes every second.
+- `ScreenBase:onSuspend` / `onResume`: a game's timers (`Timer`) and its
+  play time stop while the reader sleeps (`Timer.suspendAll` /
+  `Timer.resumeAll`, `PluginBase:pauseSession` / `resumeSession`). A puzzle
+  left open overnight no longer shows eight more hours.
+- `KeyboardWidget`: `keyboard:setKeyColor(key, color)` recolors one letter
+  key in place (nil for a plain key): that key alone is rebuilt, repainted
+  and refreshed, instead of rebuilding the keyboard (26+ Buttons). The built
+  keyboard also lists its keys in `key_buttons`. Hangman uses it.
+
+### Fixed
+- A game whose saved game cannot be read any more (its format changed, a
+  file cut short) no longer fails to open at every launch: the error is
+  logged and the player is offered to delete the saved game and start a
+  new one, settings and statistics kept.
+
 ## [1.22.1] - 2026-12-09
 
 ### Fixed

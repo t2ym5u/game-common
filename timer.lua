@@ -16,6 +16,14 @@
 local Timer = {}
 Timer.__index = Timer
 
+-- Every running timer, so that a sleep of the reader can pause them all
+-- (Timer.suspendAll / resumeAll, called by ScreenBase on Suspend / Resume):
+-- os.time() keeps going while the reader sleeps, and a puzzle left open
+-- overnight used to show eight more hours. Weak keys: a timer nothing else
+-- holds drops out by itself.
+local running = setmetatable({}, { __mode = "k" })
+local paused  = setmetatable({}, { __mode = "k" })
+
 function Timer:new()
     return setmetatable({
         _elapsed  = 0,    -- accumulated seconds (before last start)
@@ -24,12 +32,16 @@ function Timer:new()
 end
 
 function Timer:start()
+    paused[self] = nil
     if not self._start_at then
         self._start_at = os.time()
     end
+    running[self] = true
 end
 
 function Timer:stop()
+    paused[self] = nil
+    running[self] = nil
     if self._start_at then
         self._elapsed  = self._elapsed + (os.time() - self._start_at)
         self._start_at = nil
@@ -37,8 +49,28 @@ function Timer:stop()
 end
 
 function Timer:reset()
+    paused[self] = nil
+    running[self] = nil
     self._elapsed  = 0
     self._start_at = nil
+end
+
+-- The reader goes to sleep: stop every running timer, remembering which.
+function Timer.suspendAll()
+    local list = {}
+    for t in pairs(running) do list[#list + 1] = t end
+    for _i, t in ipairs(list) do
+        t:stop()
+        paused[t] = true
+    end
+end
+
+-- The reader wakes up: restart the timers suspendAll stopped (not one that
+-- was stopped, reset or restarted by the game in between).
+function Timer.resumeAll()
+    local list = {}
+    for t in pairs(paused) do list[#list + 1] = t end
+    for _i, t in ipairs(list) do t:start() end
 end
 
 function Timer:isRunning()
@@ -91,6 +123,7 @@ function Timer:load(data)
     if type(data) ~= "table" then return end
     self._elapsed  = tonumber(data.elapsed) or 0
     self._start_at = nil
+    running[self] = nil
     if data.was_running then
         self:start()
     end

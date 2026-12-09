@@ -290,11 +290,77 @@ function PluginBase:showGame(mode)
         self.launch_mode = "solo"
     end
     self._session_start = os.time()
-    self.screen = self:createScreen()
+    self._session_paused_at = nil
+    -- A save this version cannot read (its format changed, a file cut
+    -- short) used to raise here at every launch: the game could no longer
+    -- be opened at all. The error is logged, and the player may drop the
+    -- saved game and start afresh.
+    local ok, screen = pcall(self.createScreen, self)
+    if not ok then
+        self._session_start = nil
+        local logger = require("logger")
+        logger.warn(self:getPluginId() .. ": could not open the game:", screen)
+        self:offerFreshStart(screen)
+        return
+    end
+    self.screen = screen
     UIManager:show(self.screen)
 end
 
+-- The saved game's keys: "state" (loadState's default) and every
+-- "<mode>_state" (party_state, duo_state...).
+function PluginBase:savedGameKeys()
+    self:ensureSettings()
+    local keys = {}
+    for k in pairs(self.settings.data or {}) do
+        if type(k) == "string" and (k == "state" or k:match("_state$")) then keys[#keys + 1] = k end
+    end
+    table.sort(keys)
+    return keys
+end
+
+function PluginBase:offerFreshStart(err)
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = _("This game could not be opened: its saved game may come from another version.") .. "\n\n"
+            .. _("Delete the saved game and start a new one? Settings and statistics are kept."),
+        ok_text = _("New game"),
+        ok_callback = function()
+            for _i, k in ipairs(self:savedGameKeys()) do self.settings:delSetting(k) end
+            self:flushSettings()
+            local ok, screen = pcall(self.createScreen, self)
+            if not ok then
+                require("logger").warn(self:getPluginId() .. ": still cannot open the game:", screen)
+                local InfoMessage = require("ui/widget/infomessage")
+                UIManager:show(InfoMessage:new{
+                    text = _("This game could not be opened.") .. "\n" .. tostring(screen):sub(1, 200),
+                })
+                return
+            end
+            self._session_start = os.time()
+            self.screen = screen
+            UIManager:show(self.screen)
+        end,
+    })
+    return err
+end
+
+-- The reader sleeps with the game open: the play time does not count it.
+function PluginBase:pauseSession()
+    if self._session_start and not self._session_paused_at then
+        self._session_paused_at = os.time()
+    end
+end
+
+function PluginBase:resumeSession()
+    if self._session_start and self._session_paused_at then
+        self._session_start = self._session_start + math.max(0, os.time() - self._session_paused_at)
+    end
+    self._session_paused_at = nil
+end
+
 function PluginBase:onScreenClosed()
+    self:resumeSession()
     local elapsed = self._session_start and (os.time() - self._session_start) or 0
     self._session_start = nil
     local id  = self:getPluginId()

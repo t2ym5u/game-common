@@ -20,6 +20,7 @@ local VerticalSpan    = require("ui/widget/verticalspan")
 local Widget          = require("ui/widget/widget")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local DailySeed       = require("daily_seed")
+local Timer           = require("timer")
 local _               = require("i18n")
 local T               = require("ffi/util").template
 
@@ -303,6 +304,60 @@ function ScreenBase:cancelScheduled()
     if pending then
         for action in pairs(pending) do UIManager:unschedule(action) end
     end
+end
+
+-- ---------------------------------------------------------------------------
+-- Sleep
+--
+-- KOReader broadcasts Suspend and Resume to every window. A game's timers
+-- (game-common's Timer) and its play time stop while the reader sleeps:
+-- they read os.time(), which does not. A screen that defines its own
+-- onSuspend / onResume calls these too. Return nothing: the event goes on.
+-- ---------------------------------------------------------------------------
+
+function ScreenBase:onSuspend()
+    Timer.suspendAll()
+    if self.plugin and self.plugin.pauseSession then self.plugin:pauseSession() end
+end
+
+function ScreenBase:onResume()
+    Timer.resumeAll()
+    if self.plugin and self.plugin.resumeSession then self.plugin:resumeSession() end
+end
+
+-- ---------------------------------------------------------------------------
+-- Partial repaint
+--
+-- UIManager:setDirty(self, ...) repaints the whole screen's widget tree,
+-- whatever region is then refreshed: a clock ticking every second redrew the
+-- board, every label and button each second on a single-core reader. This
+-- repaints `widget` alone (it must have been painted once, so it knows where
+-- it is: widget.dimen) and refreshes its rectangle only, with "fast" (no
+-- flash) unless `mode` says otherwise. The same as stopwatch's repaintPart.
+-- Pass a widget of fixed size around the text (the frame or container
+-- holding the clock): a bare TextWidget changes width with its text, and the
+-- old pixels next to it would stay. Its old rectangle is whitened first all
+-- the same. Falls back to a full repaint of the screen when the widget has
+-- no place yet; does nothing while another window (a menu, a dialog) is on
+-- top: the new text shows with the next full repaint.
+-- ---------------------------------------------------------------------------
+
+function ScreenBase:repaintPart(widget, mode)
+    if UIManager.getTopmostVisibleWidget and UIManager:getTopmostVisibleWidget() ~= self then
+        return
+    end
+    local d = widget and widget.dimen
+    if not d or not d.x or not d.w or d.w <= 0 or not UIManager.widgetRepaint then
+        UIManager:setDirty(self, function() return mode or "ui", self.dimen end)
+        return
+    end
+    local old = Geom:new{ x = d.x, y = d.y, w = d.w, h = d.h }
+    local bb = DeviceScreen.bb
+    if bb and bb.paintRect then bb:paintRect(old.x, old.y, old.w, old.h, Blitbuffer.COLOR_WHITE) end
+    UIManager:widgetRepaint(widget, old.x, old.y)
+    local nd = widget.dimen or old
+    local rect = old:combine(Geom:new{ x = nd.x, y = nd.y, w = nd.w, h = nd.h })
+    UIManager:setDirty(nil, function() return mode or "fast", rect end)
 end
 
 -- The screen is a window of its own: KOReader sends it FlushSettings before

@@ -5,7 +5,8 @@
 -- AZERTY or QWERTZ, following KOReader's language by default), with optional ⌫ (pinned at the end of the top row) and ↵
 -- (pinned at the end of the home row, next to L/M) special keys, and
 -- optional per-key background coloring (e.g. Wordle's
--- correct/present/absent feedback).
+-- correct/present/absent feedback). keyboard:setKeyColor(key, color)
+-- recolors one key in place, without rebuilding the keyboard.
 -- ---------------------------------------------------------------------------
 
 local Button          = require("ui/widget/button")
@@ -16,6 +17,7 @@ local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan  = require("ui/widget/horizontalspan")
 local RenderText      = require("ui/rendertext")
 local Size            = require("ui/size")
+local UIManager       = require("ui/uimanager")
 local VerticalGroup   = require("ui/widget/verticalgroup")
 local VerticalSpan    = require("ui/widget/verticalspan")
 
@@ -147,6 +149,7 @@ function KeyboardWidget.build(opts)
     local font_size = keyFontSize(rows, key_w, special_w)
 
     local vgroup = VerticalGroup:new{ align = "center" }
+    local key_buttons = {}
     for i, row in ipairs(rows) do
         if i > 1 then
             table.insert(vgroup, VerticalSpan:new{ width = Size.span.vertical_default })
@@ -156,7 +159,7 @@ function KeyboardWidget.build(opts)
         for j, k in ipairs(row) do
             local special = isSpecial(k)
             local bg = (not special and keyColor) and keyColor(k) or nil
-            table.insert(items, Button:new{
+            local button = Button:new{
                 text       = k,
                 width      = special and special_w or key_w,
                 height     = opts.key_height,
@@ -167,7 +170,9 @@ function KeyboardWidget.build(opts)
                 padding    = KEY_PADDING,
                 background = bg,
                 callback   = function() onKey(k) end,
-            })
+            }
+            key_buttons[k] = button
+            table.insert(items, button)
             if j < #row then
                 table.insert(items, HorizontalSpan:new{ width = gap })
             end
@@ -178,7 +183,41 @@ function KeyboardWidget.build(opts)
             hgroup,
         })
     end
+    vgroup.key_buttons = key_buttons
+    vgroup.setKeyColor = KeyboardWidget.setKeyColor
     return vgroup
+end
+
+-- keyboard:setKeyColor(key, color): gives letter key `key` the background
+-- `color` (a Blitbuffer color, or nil for a plain key, as keyColor returns),
+-- in place. Rebuilding the keyboard for one key meant 26+ Buttons, each
+-- measuring its label, on every tap. Only that key is rebuilt, repainted
+-- where it was and refreshed ("ui"); a key not painted yet just shows the
+-- color at the next paint. The screen must be the top window (it is when the
+-- tap came from the keyboard). Returns true when the color changed; false
+-- for an unknown key, ⌫/↵ (never colored), or the color it already has.
+-- Blitbuffer colors are cdata whose __eq fails on nil: never compare one
+-- with nil through ==.
+local function sameColor(a, b)
+    if rawequal(a, nil) or rawequal(b, nil) then return rawequal(a, b) end
+    return a == b
+end
+
+function KeyboardWidget.setKeyColor(keyboard, key, color)
+    local button = keyboard.key_buttons and keyboard.key_buttons[key]
+    if not button or isSpecial(key) or sameColor(button.background, color) then return false end
+    local d = button[1] and button[1].dimen
+    local rect = d and d.x and Geom:new{ x = d.x, y = d.y, w = d.w, h = d.h }
+    -- Button:init draws the background into its frame (colored keys lose
+    -- their black border), the way setText rebuilds a Button.
+    button.background = color
+    if button.label_widget and button.label_widget.free then button.label_widget:free() end
+    button:init()
+    if rect then
+        UIManager:widgetRepaint(button, rect.x, rect.y)
+        UIManager:setDirty(nil, function() return "ui", rect end)
+    end
+    return true
 end
 
 return KeyboardWidget
