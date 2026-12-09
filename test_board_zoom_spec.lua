@@ -251,6 +251,50 @@ describe("BoardZoom", function()
         assert.are.same({ 33, 45 }, { ox, oy })
     end)
 
+    it("with frozen strips, adds up drags too short to move by a cell", function()
+        local zoom, w = zoomed({
+            frozen = function() return 100, 100 end,
+            locate = function(_big, r, c) return 100 + (c - 1) * 70, 100 + (r - 1) * 70, 70, 70 end,
+        })
+        local function off() local x, y = zoom:offsets(); return { x, y } end
+        local function swipe(dx, dy)
+            return w:onGesture({ ges = "swipe", pos = Geom:new{ x = 400, y = 400 },
+                end_pos = Geom:new{ x = 400 + dx, y = 400 + dy } })
+        end
+        local function drag(dx, dy)
+            w:onGesture({ ges = "pan", pos = Geom:new{ x = 400 + dx, y = 400 + dy },
+                start_pos = Geom:new{ x = 400, y = 400 } })
+            return w:onGesture({ ges = "pan_release", pos = Geom:new{ x = 400 + dx, y = 400 + dy } })
+        end
+        -- Two drags of 15 px each stay; the third makes 45 px, over half a
+        -- cell: one cell.
+        assert.is_false(zoom:panBy(-15, 0))
+        swipe(-15, -10)
+        assert.are.same({ 0, 0 }, off())
+        drag(-15, 0)
+        assert.are.same({ 70, 0 }, off())
+        -- The view moved on x: that axis starts again; y keeps its 10 px.
+        drag(-30, -30)
+        assert.are.same({ 70, 70 }, off())
+        -- x kept those 30 px; a tap drops them (else 60 px: one cell).
+        tap(w, 300, 300)
+        assert.is_false(zoom:panBy(-30, 0))
+        assert.are.same({ 70, 70 }, off())
+        -- So does the zoom turned off and on.
+        zoom:setOn(false); zoom:setOn(true)
+        assert.is_false(zoom:panBy(-30, 0))
+        assert.are.same({ 70, 70 }, off())
+        -- A drag against the board's end is not kept: going back is not
+        -- held up by it.
+        zoom:setOffsets(0, 0)
+        tap(w, 300, 300)
+        assert.is_false(zoom:panBy(30, 30))
+        assert.is_nil(zoom._carry)
+        assert.is_false(zoom:panBy(-30, 0))
+        assert.is_true(zoom:panBy(-10, 0))
+        assert.are.same({ 70, 0 }, off())
+    end)
+
     it("reveals a cell given by a single index (Havannah, Y)", function()
         local zoom = zoomed({ locate = function(_big, i) return (i - 1) * 70, 0, 70, 70 end })
         assert.is_false(zoom:reveal(1))

@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.26.0] - 2026-12-09
+
+### Changed
+- `timer.lua`: sub-second clock. In KOReader the Timer reads `ui/time`
+  (CLOCK_BOOTTIME where the kernel has it, else CLOCK_MONOTONIC) instead of
+  `os.time()`: a countdown ends within a tick of its length instead of up to
+  a second early or late, and a wall-clock change no longer moves it.
+  Falls back to `os.time()` outside KOReader; `Timer.now` can be replaced by
+  specs. Saves stay compatible (old whole-second `elapsed` loads; new ones
+  may be fractional); `format()`/`formatLong()` still show whole seconds.
+  New `Timer:untilNextSecond()` to schedule a once-a-second tick in step
+  with the clock.
+- `board_zoom.lua`: with frozen strips the view moves by whole cells, so a
+  drag shorter than half a cell did nothing. What a drag does not use is
+  now kept, per axis, and added to the next drag (swipe or slow drag), so
+  short drags add up; it is dropped when the view moves on that axis, by a
+  drag against the board's end, by any other gesture, the zoom toggled or
+  `reveal()`.
+
 ## [1.25.0] - 2026-12-09
 
 ### Added

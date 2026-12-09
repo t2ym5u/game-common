@@ -16,9 +16,37 @@
 local Timer = {}
 Timer.__index = Timer
 
+-- The clock, in seconds (a float). os.time() counts whole seconds, so a
+-- countdown read from it ended up to a second early or late and a tick could
+-- skip a displayed second. In KOReader, ui/time gives microseconds:
+--   * CLOCK_BOOTTIME where the kernel has it (Linux 2.6.39+), else
+--     CLOCK_MONOTONIC(_COARSE, 1-10 ms resolution): neither jumps when the
+--     wall clock is set (NTP, the user, a time zone change), unlike os.time().
+--   * BOOTTIME keeps counting through a suspend and a standby, MONOTONIC does
+--     not. A suspend is cut out by suspendAll/resumeAll either way. A standby
+--     (the CPU sleeping between two ticks, autostandby) is real time a
+--     countdown must count: BOOTTIME does; the kernels without it (Kobo Aura,
+--     2.6.35) cannot standby, so MONOTONIC loses nothing there.
+-- Elsewhere (busted specs, a KOReader without ui/time or with a stub that
+-- lacks these functions) it falls back to os.time(), read at each call so
+-- specs can stub it. Specs may also replace Timer.now with their own clock.
+-- Only differences of this clock are used: its origin is never saved.
+local function pickClock()
+    local ok, time = pcall(require, "ui/time")
+    if ok and type(time) == "table" and type(time.to_s) == "function" then
+        local read = time.boottime_or_monotonic_coarse or time.now
+        if type(read) == "function" and type(read()) == "number" then
+            local to_s = time.to_s
+            return function() return to_s(read()) end
+        end
+    end
+    return function() return os.time() end
+end
+Timer.now = pickClock()
+
 -- Every running timer, so that a sleep of the reader can pause them all
 -- (Timer.suspendAll / resumeAll, called by ScreenBase on Suspend / Resume):
--- os.time() keeps going while the reader sleeps, and a puzzle left open
+-- the clock may keep going while the reader sleeps, and a puzzle left open
 -- overnight used to show eight more hours. Weak keys: a timer nothing else
 -- holds drops out by itself.
 local running = setmetatable({}, { __mode = "k" })
@@ -26,15 +54,15 @@ local paused  = setmetatable({}, { __mode = "k" })
 
 function Timer:new()
     return setmetatable({
-        _elapsed  = 0,    -- accumulated seconds (before last start)
-        _start_at = nil,  -- os.time() when last started, or nil if stopped
+        _elapsed  = 0,    -- accumulated seconds (before last start), a float
+        _start_at = nil,  -- Timer.now() when last started, or nil if stopped
     }, self)
 end
 
 function Timer:start()
     paused[self] = nil
     if not self._start_at then
-        self._start_at = os.time()
+        self._start_at = Timer.now()
     end
     running[self] = true
 end
@@ -43,7 +71,7 @@ function Timer:stop()
     paused[self] = nil
     running[self] = nil
     if self._start_at then
-        self._elapsed  = self._elapsed + (os.time() - self._start_at)
+        self._elapsed  = self._elapsed + (Timer.now() - self._start_at)
         self._start_at = nil
     end
 end
@@ -77,13 +105,26 @@ function Timer:isRunning()
     return self._start_at ~= nil
 end
 
--- Returns total elapsed seconds (float).
+-- Returns total elapsed seconds (float, sub-second in KOReader). A countdown
+-- shows `total - math.floor(t:getElapsed())`: whole seconds, reaching 0
+-- exactly when `total` seconds have gone by.
 function Timer:getElapsed()
     local total = self._elapsed
     if self._start_at then
-        total = total + (os.time() - self._start_at)
+        total = total + (Timer.now() - self._start_at)
     end
     return total
+end
+
+-- Seconds until the whole-second count (math.floor(getElapsed())) next goes
+-- up, plus a few ms so a tick scheduled with it lands just past the change:
+-- `schedule(t:untilNextSecond(), tick)` keeps a once-a-second display in
+-- step with the clock instead of drifting by each repaint's duration.
+-- 1 when the timer is stopped.
+function Timer:untilNextSecond()
+    if not self._start_at then return 1 end
+    local e = self:getElapsed()
+    return math.floor(e) + 1 - e + 0.01
 end
 
 -- Returns "MM:SS" string.
@@ -119,6 +160,8 @@ function Timer:serialize()
     }
 end
 
+-- Reads old saves (whole seconds) and new ones (a float) alike; a save read
+-- by an older timer.lua is fine too (it only does tonumber(elapsed)).
 function Timer:load(data)
     if type(data) ~= "table" then return end
     self._elapsed  = tonumber(data.elapsed) or 0

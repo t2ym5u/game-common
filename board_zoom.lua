@@ -11,7 +11,7 @@
 -- the board following the finger. A grey dashed edge marks each side where
 -- the board goes on. Clue strips (nonograms, Tents, Magnets) can stay in
 -- view on any side: `frozen`; the view then moves by whole cells, so a clue
--- is never cut in half against a frozen corner.
+-- is never cut in half against a frozen corner, and short drags add up.
 --
 -- Only boards whose cells are under TARGET_MM get it: attach() returns nil
 -- for the others and changes nothing, so small boards draw and behave
@@ -413,9 +413,21 @@ end
 
 -- Moves the board with the finger: a drag of dx to the right shows what was
 -- to the left. Returns true when the view moved.
+--
+-- Moving by whole cells (frozen strips), a drag shorter than half a cell
+-- does not move the view: what it did not use is kept, per axis, and added
+-- to the next drag, so several short drags add up. It is dropped when the
+-- view moves on that axis, past the board's end (a drag against the edge),
+-- and by any other gesture (tap, hold...), the zoom toggled or reveal().
 function BoardZoom:panBy(dx, dy)
-    local ox, oy = self:offsets()
+    local carry = self._carry
+    if carry then dx, dy = dx + carry[1], dy + carry[2] end
+    local ox, oy, mx, my = self:offsets()
     local moved = self:setOffsets(ox - dx, oy - dy)
+    local nx, ny = self:offsets()
+    local cx = nx == ox and ox - clamp(ox - dx, 0, mx) or 0
+    local cy = ny == oy and oy - clamp(oy - dy, 0, my) or 0
+    self._carry = (cx ~= 0 or cy ~= 0) and { cx, cy } or nil
     if moved then self:refresh() end
     return moved
 end
@@ -443,6 +455,8 @@ function BoardZoom:onGesture(ev)
         self:panBy(ev.pos.x - from.x, ev.pos.y - from.y)
         return true
     end
+    -- Any other gesture ends a series of short drags.
+    self._carry = nil
     if not inside(r, ev.pos) then return false end
     -- Everything else (tap, hold, hold_release...) goes to the magnified
     -- copy, placed at 0, 0 and given the point in its own coordinates.
@@ -471,6 +485,7 @@ function BoardZoom:setOn(on)
     if on == self.on then return end
     self.on = on
     self._pan_from = nil
+    self._carry = nil
     local plugin = self.screen.plugin
     if self.setting then
         self.setting.set(on)
@@ -528,6 +543,7 @@ function BoardZoom:reveal(r, c)
     -- The cell's place in the view, frozen strips aside.
     local sx, sy = x - ox, y - oy
     if sx >= fl and sy >= ft and sx + w <= xe and sy + h <= ye then return false end
+    self._carry = nil
     return self:setOffsets(x + w / 2 - (fl + xe) / 2, y + h / 2 - (ft + ye) / 2)
 end
 
