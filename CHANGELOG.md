@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.1] - 2026-12-09
+
+### Fixed
+- The category table knows the games released on 2026-11-30 (Dot, Irregular,
+  Odd-Even and XV Sudoku, Chinese Checkers, Havannah, Y): the Dashboard
+  files them under their category without reading their own declaration.
+
 ## [1.22.0] - 2026-11-30
 
 ### Added
