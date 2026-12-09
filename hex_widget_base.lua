@@ -4,6 +4,7 @@ local InputContainer = require("ui/widget/container/inputcontainer")
 local UIManager      = require("ui/uimanager")
 
 local HexGrid = require("hex_grid")
+local GameDisplay = require("game_display")
 
 -- ---------------------------------------------------------------------------
 -- HexWidgetBase — base widget for a rows×cols board of hexagons (pointy
@@ -92,6 +93,13 @@ function HexWidgetBase:refresh(parent)
         local rect = self.paint_rect
         return "ui", Geom:new{ x = rect.x, y = rect.y, w = rect.w, h = rect.h }
     end)
+end
+
+-- A line width of the game's own scaled to the Display setting's grid lines
+-- (Size.line.* is already scaled while the screen paints: see
+-- GridWidgetBase:lineWidth).
+function HexWidgetBase:lineWidth(w)
+    return GameDisplay.lineWidth(w)
 end
 
 -- paintTo helper: remember where the board was painted (taps are relative

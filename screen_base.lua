@@ -3,7 +3,6 @@ local ButtonDialog    = require("ui/widget/buttondialog")
 local ButtonTable     = require("ui/widget/buttontable")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local Device          = require("device")
-local Font            = require("ui/font")
 local Geom            = require("ui/geometry")
 local GestureRange    = require("ui/gesturerange")
 local InfoMessage     = require("ui/widget/infomessage")
@@ -20,6 +19,8 @@ local VerticalSpan    = require("ui/widget/verticalspan")
 local Widget          = require("ui/widget/widget")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local DailySeed       = require("daily_seed")
+local GameDisplay     = require("game_display")
+local PuzzleStats     = require("puzzle_stats")
 local Timer           = require("timer")
 local _               = require("i18n")
 local T               = require("ffi/util").template
@@ -43,6 +44,12 @@ local DeviceScreen = Device.screen
 --   :showMessage(msg, timeout)
 --   :closeScreen()
 --   :schedule(delay, fn) / :cancelScheduled()  -- deferred actions, see below
+--   :applyDisplay()      -- rebuild after a Display setting changed (the menu
+--                           entry calls it; see "Display" below)
+--
+-- Single-player puzzles may implement:
+--   :solveRecord()       — records (puzzle solved, best time, streak, Daily
+--                          Challenge), see "Records" below
 -- ---------------------------------------------------------------------------
 
 -- ---------------------------------------------------------------------------
@@ -129,6 +136,12 @@ function StatusLine:setText(text)
     self:free()
 end
 
+function StatusLine:setFace(face)
+    if face == self.face then return end
+    self.face = face
+    self:free()
+end
+
 function StatusLine:setMaxWidth(max_width)
     if max_width == self.max_width then return end
     self.max_width = max_width
@@ -168,7 +181,7 @@ function ActionBar:init()
     if #self.rows == 0 then
         self.normal = Widget:new{ dimen = Geom:new{ w = self.width, h = 0 } }
     else
-        self.normal = ButtonTable:new{ width = self.width, buttons = self.rows }
+        self.normal = ButtonTable:new{ width = self.width, buttons = GameDisplay.scaleButtonRows(self.rows) }
     end
     self.normal_h = self.normal:getSize().h
     self:setRoundOverButtons(self.over_row)
@@ -184,7 +197,7 @@ function ActionBar:setRoundOverButtons(over_row)
         return
     end
     local over_rows = over_row[1] and over_row[1].text and { over_row } or over_row
-    local bt = ButtonTable:new{ width = self.width, buttons = over_rows }
+    local bt = ButtonTable:new{ width = self.width, buttons = GameDisplay.scaleButtonRows(over_rows) }
     self[1] = CenterContainer:new{
         dimen = Geom:new{ w = self.width, h = math.max(self.normal_h, bt:getSize().h) },
         bt,
@@ -215,10 +228,11 @@ function ScreenBase:init()
 
     self.status_text = StatusLine:new{
         text = "",
-        face = Font:getFace("smallinfofont"),
+        face = GameDisplay.statusFace(),
     }
 
     self:buildLayout()
+    self:watchSolves()
 
     UIManager:setDirty(self, function()
         return "ui", self.dimen
@@ -241,7 +255,9 @@ function ScreenBase:paintTo(bb, x, y)
     if self.vertical_align == "center" then
         offset_y = offset_y + math.max(0, math.floor((self.dimen.h - content_size.h) / 2))
     end
-    self.layout:paintTo(bb, offset_x, offset_y)
+    -- Thick grid lines (Display setting): the board reads Size.line while it
+    -- paints. At the default this is a plain call.
+    GameDisplay.withLines(self.layout.paintTo, self.layout, bb, offset_x, offset_y)
 end
 
 -- ---------------------------------------------------------------------------
@@ -401,7 +417,7 @@ function ScreenBase:buildTitleBar(title, options_fn)
         left_icon_tap_callback = function()
             local dlg
             local buttons = {}
-            for _, item in ipairs(options_fn()) do
+            for _, item in ipairs(self_ref:withDisplayItem(self_ref:withZoomItem(self_ref:withRecordsItem(options_fn(), title)))) do
                 local cb = item.callback
                 buttons[#buttons + 1] = {{ text = item.text, callback = function()
                     UIManager:close(dlg)
@@ -420,8 +436,11 @@ function ScreenBase:buildTitleBar(title, options_fn)
 end
 
 -- Build a full-screen landscape layout with title_bar pinned to top and
--- content centred vertically in the remaining space.
+-- content centred vertically in the remaining space. content is the
+-- board | controls row; it is mirrored when the Display setting puts the
+-- controls on the left.
 function ScreenBase:buildLandscapeLayout(title_bar, content)
+    content = GameDisplay.placeControls(content)
     local sh       = self.dimen.h
     local tb_h     = title_bar:getSize().h
     local avail_h  = sh - tb_h
@@ -481,6 +500,8 @@ local function resetLayoutTree(widget, depth)
 end
 
 function ScreenBase:updateStatus(msg)
+    -- Every move ends here: a puzzle just solved is recorded (see Records).
+    if self.solveRecord then self:checkSolved() end
     if not self.status_text then return end
     self.status_text:setText(msg or "")
     if self.layout then resetLayoutTree(self.layout, 0) end
@@ -569,7 +590,7 @@ function ScreenBase:buildNumberPad(keys, width)
     end
     return ButtonTable:new{
         width   = width or self:getControlsWidth(),
-        buttons = rows,
+        buttons = GameDisplay.scaleButtonRows(rows),
     }
 end
 
@@ -678,6 +699,8 @@ function ScreenBase:onHint()
     self.hint_cell = { r = step.r, c = step.c, kind = step.kind, tag = step.tag, level = level }
 
     if board.setSelection then board:setSelection(step.r, step.c) end
+    -- A zoomed board (board_zoom.lua) moves its view onto the hinted cell.
+    if self.board_zoom then self.board_zoom:reveal(step.r, step.c) end
 
     if level == 1 then
         if self.board_widget then self.board_widget:refresh(self) end
@@ -763,6 +786,7 @@ function ScreenBase:onDailyGame()
     end)
     self.daily_key = nil
     if not ok then error(err, 0) end
+    if self.solveRecord then PuzzleStats.markDaily(self) end
 end
 
 -- While a Daily Challenge is being built (onDailyGame), the board of the
@@ -827,6 +851,124 @@ function ScreenBase:makeRulesButtonConfig(en_text, fr_text)
             self:showRules((_.lang() == "fr" and fr_text) or en_text)
         end,
     }
+end
+
+-- ---------------------------------------------------------------------------
+-- Records (puzzle_stats.lua)
+--
+-- A single-player puzzle defines :solveRecord(): nil while the puzzle on
+-- screen is not solved, else how it went --
+--   { size = "10×10", level = "Hard" }   -- both English msgids, shown with _()
+-- plus, when the defaults do not fit: time (seconds; default: the screen's
+-- or the board's Timer), assisted (default: a hint taken or the solution
+-- shown, as the board reports them), daily (the day of the Daily Challenge
+-- this puzzle is, false if none; default: built by onDailyGame).
+-- ScreenBase then counts a puzzle once, on the move that solves it (from
+-- updateStatus), adds "Records" to the title-bar menu, and reports a Daily
+-- Challenge solved to the Dashboard. A game whose new puzzles do not all go
+-- through onNewGame (levels picked from a list) returns daily and assisted
+-- itself, and calls self:newPuzzle() when one starts. A reveal that fills
+-- the grid calls self:markAssisted() first.
+-- ---------------------------------------------------------------------------
+
+function ScreenBase:checkSolved()
+    local ok, err = pcall(PuzzleStats.observe, self)
+    if not ok then require("logger").warn("puzzle_stats:", err) end
+end
+
+function ScreenBase:newPuzzle()
+    PuzzleStats.newPuzzle(self)
+end
+
+-- A reveal that fills the grid looks like a solve to the board: call this
+-- before it, so the puzzle is not counted.
+function ScreenBase:markAssisted()
+    PuzzleStats.markAssisted(self)
+end
+
+-- From init: notes whether the puzzle shown is already solved, and makes
+-- every onNewGame (menu, size, level, the Daily Challenge) start a new one.
+function ScreenBase:watchSolves()
+    if not self.solveRecord then return end
+    self:checkSolved()
+    local own = rawget(self, "onNewGame")
+    if own or type(self.onNewGame) ~= "function" then return end
+    local cls_new = self.onNewGame
+    self.onNewGame = function(s, ...)
+        s:newPuzzle()
+        local r = { cls_new(s, ...) }
+        s:checkSolved()
+        return (table.unpack or unpack)(r)
+    end
+end
+
+-- The title-bar menu's items, with "Records" before "Rules" for a puzzle
+-- that keeps them (single-player mode only), unless the game lists it.
+function ScreenBase:withRecordsItem(items, title)
+    local plugin = self.plugin
+    if not self.solveRecord or not plugin
+        or (plugin.launch_mode ~= nil and plugin.launch_mode ~= "solo") then
+        return items
+    end
+    local entry = PuzzleStats.menuItem(plugin, title or plugin.menu_text)
+    local at = #items + 1
+    for i, item in ipairs(items) do
+        if item.text == entry.text then return items end
+        if item.text == _("Rules") then at = i end
+    end
+    local out = {}
+    for i, item in ipairs(items) do
+        if i == at then out[#out + 1] = entry end
+        out[#out + 1] = item
+    end
+    if at > #items then out[#out + 1] = entry end
+    return out
+end
+
+-- ---------------------------------------------------------------------------
+-- Display (game_display.lua)
+--
+-- One "Display" entry in every game's title-bar menu, before "Rules": text
+-- size, grid line weight and the side of the landscape controls, shared by
+-- every game. A change rebuilds the open game at once (applyDisplay). A
+-- screen that sizes text of its own outside buildLayout overrides
+-- onDisplayChanged() to refresh it; one with nothing to show for it sets
+-- `display_menu = false`.
+-- ---------------------------------------------------------------------------
+
+function ScreenBase:withDisplayItem(items)
+    if self.display_menu == false then return items end
+    return GameDisplay.withMenuItem(items, function() self:applyDisplay() end)
+end
+
+function ScreenBase:applyDisplay()
+    if self.status_text and self.status_text.setFace then
+        self.status_text:setFace(GameDisplay.statusFace())
+    end
+    if self.onDisplayChanged then self:onDisplayChanged() end
+    self:buildLayout()
+    UIManager:setDirty(self, function() return "full", self.dimen end)
+end
+
+-- ---------------------------------------------------------------------------
+-- Zoom (board_zoom.lua)
+--
+-- A screen whose board cells are too small to tap (Go 19×19...) attaches a
+-- BoardZoom to its board widget in buildLayout; that sets self.board_zoom,
+-- and the title-bar menu gets "Zoom in on the board" / "Show the whole
+-- board" before "Rules" (and "Display"). Nothing for any other screen.
+-- ---------------------------------------------------------------------------
+
+function ScreenBase:withZoomItem(items)
+    local zoom = self.board_zoom
+    if not zoom then return items end
+    local entry = zoom:menuItem()
+    local at = #items + 1
+    for i, item in ipairs(items) do
+        if item.text == _("Rules") then at = i end
+    end
+    table.insert(items, at, entry)
+    return items
 end
 
 -- For specs.

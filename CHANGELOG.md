@@ -1,5 +1,72 @@
 # Changelog
 
+## [1.24.0] - 2026-12-09
+
+### Added
+- `board_zoom.lua`: a zoom for boards whose cells are under 7 mm (Go
+  19×19, Slitherlink 20×20, Minesweeper Expert...). A screen attaches it to
+  its board widget in `buildLayout` (`BoardZoom.attach(screen, widget,
+  { cell, build, share?, locate?, frozen? })`); boards with bigger cells get
+  nothing and draw exactly as before. Zoomed, the board's rectangle shows
+  part of the board drawn by a larger copy of the game's own widget (cells
+  about 8 mm: x1.5 to x3 in quarter steps), taps, long presses and the
+  game's own hit tests go to that copy, translated, and a drag (swipe or
+  slow pan) moves the view with the finger; grey dashes mark the sides
+  where the board goes on, and `frozen` strips (nonogram clues) stay in
+  view. It paints through an off-screen buffer of the board's size and
+  skips circles out of view, so a zoomed paint costs about what a normal
+  one does. The choice is kept per game (plugin setting `board_zoom`).
+- ScreenBase adds "Zoom in on the board" / "Show the whole board" to the
+  title-bar menu, before "Display", when the screen has a `board_zoom`,
+  and its Hint moves a zoomed view onto the hinted cell.
+- `puzzle_stats.lua`: records of a single-player puzzle, kept in the game's
+  own settings (`puzzle_records`): puzzles solved, Daily Challenges solved,
+  best time and count per size and level, current and best streak of days
+  with a solve (local calendar days). A puzzle solved with a hint taken or
+  the solution shown does not count, nor one in a multiplayer mode.
+- A screen reports how a solved puzzle went with `:solveRecord()` (nil while
+  it is not solved; `{ size, level }`, time from its Timer by default).
+  ScreenBase then counts it once, on the move that solves it (from
+  `updateStatus`; a solved save reopened is not counted again), treats every
+  `onNewGame` as a new puzzle (`:newPuzzle()` for other paths, or
+  `:puzzleKey()`), and adds "Records" before "Rules" in the title-bar menu.
+  `:markAssisted()` keeps a puzzle a reveal filled in out of the records.
+  A size or level may be `{ msgid, args... }`, formatted once translated.
+- A Daily Challenge solved (built by `onDailyGame`, or `daily` returned by
+  the game) is written to `game_stats.lua`: `daily_day` in the game's row,
+  and the `_daily_challenge` row keeps the streak of days with a Daily
+  Challenge solved across every game. The Dashboard reads both.
+- The records screen's strings live in `puzzle_stats.lua` (sudoku-common
+  ships a verbatim copy); `scripts/dev/check_i18n.sh` checks them.
+- `game_display.lua`: one "Display" setting for every game, reachable from
+  each game's title-bar menu ("Display", before "Rules") and kept in
+  KOReader's own settings (`G_reader_settings`, key `game_common_display`),
+  so a change made in one game applies to all, the sudoku family included:
+  - text size normal / large / extra large (x1.25 / x1.5): the status line,
+    the action bar and number pad buttons, the letter keyboard, and the
+    digits and notes GridWidgetBase sizes for its cells (larger within the
+    cell: less padding around the glyph);
+  - grid lines thin / thick: the screen paints its layout with KOReader's
+    `Size.line.*` thickened (lines of 1-3 px double, wider borders grow by
+    half), so every board that draws its lines from `Size.line` follows;
+    `GridWidgetBase:lineWidth(w)` / `HexWidgetBase:lineWidth(w)` scale a
+    board's own widths;
+  - landscape controls on the right (as before) or on the left, for
+    left-handed readers: `buildLandscapeLayout` mirrors the board | controls
+    row.
+  A change rebuilds the open game at once (`ScreenBase:applyDisplay()`; a
+  screen sizing text of its own overrides `onDisplayChanged()`, one with
+  nothing to show for it sets `display_menu = false`). The defaults draw
+  exactly what was drawn before (renders compared byte for byte).
+  sudoku-common ships a verbatim copy; `scripts/dev/check_i18n.sh` checks
+  its strings.
+
+### Fixed
+- `KeyboardWidget:setKeyColor` clears the key before repainting it: its
+  rounded corners came out darker than on a full repaint.
+- Two duplicate entries removed from the translation table (same text,
+  same translations; found by luacheck).
+
 ## [1.23.0] - 2026-12-09
 
 ### Added

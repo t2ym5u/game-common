@@ -43,6 +43,10 @@ local S = {
     ["New"]         = { fr = "Nouveau", es = "Nuevo", de = "Neu" },
     ["Close"]       = { fr = "Fermer", es = "Cerrar", de = "Schließen" },
     ["Rules"]       = { fr = "Règles", es = "Reglas", de = "Regeln" },
+    -- board_zoom.lua: the zoom of boards with cells too small to tap
+    ["Zoom in on the board"] = { fr = "Agrandir le plateau", es = "Ampliar el tablero", de = "Spielfeld vergrößern" },
+    ["Show the whole board"] = { fr = "Voir tout le plateau", es = "Ver todo el tablero", de = "Ganzes Spielfeld zeigen" },
+    ["Drag the board to see the rest of it."] = { fr = "Faites glisser le plateau pour voir le reste.", es = "Arrastre el tablero para ver el resto.", de = "Spielfeld ziehen, um den Rest zu sehen." },
     ["Check"]       = { fr = "Vérifier", es = "Comprobar", de = "Prüfen" },
     ["Hint"]        = { fr = "Astuce", es = "Pista", de = "Tipp" },
     ["Undo"]        = { fr = "Annuler", es = "Deshacer", de = "Rückgängig" },
@@ -167,7 +171,6 @@ local S = {
     ["Tap a cell first."]                        = { fr = "Appuyez d'abord sur une case.", es = "Toque primero una casilla.", de = "Zuerst eine Zelle antippen." },
     ["Cell %1,%2 selected."]                     = { fr = "Case %1,%2 sélectionnée.", es = "Casilla %1,%2 seleccionada.", de = "Zelle %1,%2 ausgewählt." },
     ["Selected: %1,%2  ·  Empty cells: %3"]      = { fr = "Sélection : %1,%2  ·  Cases vides : %3", es = "Seleccionada: %1,%2  ·  Casillas vacías: %3", de = "Ausgewählt: %1,%2  ·  Leere Zellen: %3" },
-    ["Selected: %1,%2  \xC2\xB7  Empty cells: %3"] = { fr = "Sélection : %1,%2  ·  Cases vides : %3", es = "Seleccionada: %1,%2  ·  Casillas vacías: %3", de = "Ausgewählt: %1,%2  ·  Leere Zellen: %3" },
 
     -- -----------------------------------------------------------------------
     -- Common status — solution display
@@ -298,7 +301,6 @@ local S = {
     -- -----------------------------------------------------------------------
     -- Misc status messages
     -- -----------------------------------------------------------------------
-    ["%1/%2"]                        = { fr = "%1/%2", es = "%1/%2", de = "%1/%2" },
     ["Roll"]                         = { fr = "Lancer", es = "Lanzar", de = "Würfeln" },
 }
 

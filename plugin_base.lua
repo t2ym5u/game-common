@@ -203,6 +203,8 @@ end
 -- actions a reader actually reaches for. Games are launched from the Tools
 -- menu instead — all of them from its one "Games" entry (games_menu.lua),
 -- grouped by category, rather than one Tools entry each.
+-- Dashboard registers the one action that does make sense: open the
+-- games' home screen.
 
 function PluginBase:init()
     self:ensureSettings()

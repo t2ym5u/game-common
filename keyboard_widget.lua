@@ -9,9 +9,12 @@
 -- recolors one key in place, without rebuilding the keyboard.
 -- ---------------------------------------------------------------------------
 
+local Blitbuffer      = require("ffi/blitbuffer")
 local Button          = require("ui/widget/button")
 local CenterContainer = require("ui/widget/container/centercontainer")
+local Device          = require("device")
 local Font            = require("ui/font")
+local GameDisplay     = require("game_display")
 local Geom            = require("ui/geometry")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan  = require("ui/widget/horizontalspan")
@@ -85,7 +88,8 @@ local KEY_PADDING = Size.padding.tiny
 -- onto two lines, leaving keys of mixed sizes and heights.
 local function keyFontSize(rows, key_w, special_w)
     local pad = 2 * (KEY_PADDING + Size.border.button)
-    for size = KEY_FONT_SIZE, 8, -1 do
+    -- Larger text (Display setting) starts higher, still within the key.
+    for size = GameDisplay.fontSize(KEY_FONT_SIZE), 8, -1 do
         local face = Font:getFace(KEY_FONT_FACE, size)
         local fits = true
         for _, row in ipairs(rows) do
@@ -214,6 +218,10 @@ function KeyboardWidget.setKeyColor(keyboard, key, color)
     if button.label_widget and button.label_widget.free then button.label_widget:free() end
     button:init()
     if rect then
+        -- Cleared first: repainted over itself, the key's anti-aliased rounded
+        -- corners came out darker than a full repaint (about 40 pixels a key).
+        local bb = Device.screen.bb
+        if bb and bb.paintRect then bb:paintRect(rect.x, rect.y, rect.w, rect.h, Blitbuffer.COLOR_WHITE) end
         UIManager:widgetRepaint(button, rect.x, rect.y)
         UIManager:setDirty(nil, function() return "ui", rect end)
     end

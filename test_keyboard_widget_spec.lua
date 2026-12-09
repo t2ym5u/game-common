@@ -6,7 +6,7 @@ local DIR = debug.getinfo(1, "S").source:sub(2):match("(.*[/\\])") or "./"
 
 describe("KeyboardWidget", function()
     local saved = {}
-    local inits, repaints, dirty, freed
+    local inits, repaints, dirty, freed, cleared
     local KeyboardWidget
 
     local function class(base)
@@ -39,6 +39,10 @@ describe("KeyboardWidget", function()
             self[1] = self.frame
         end
         package.loaded["ui/widget/button"] = Button
+        package.loaded["ffi/blitbuffer"] = { COLOR_WHITE = "white" }
+        package.loaded["device"] = { screen = { bb = {
+            paintRect = function(_, x, y, w, h, c) cleared[#cleared + 1] = { x, y, w, h, c } end,
+        } } }
         local Group = class()
         function Group:getSize() return { w = 100, h = 10 } end
         package.loaded["ui/widget/container/centercontainer"] = class()
@@ -72,7 +76,7 @@ describe("KeyboardWidget", function()
     end)
 
     before_each(function()
-        inits, repaints, dirty, freed = {}, {}, {}, {}
+        inits, repaints, dirty, freed, cleared = {}, {}, {}, {}, {}
     end)
 
     local function build(opts)
@@ -112,6 +116,9 @@ describe("KeyboardWidget", function()
         assert.are.equal(e, repaints[1].w)
         assert.are.equal(120, repaints[1].x)
         assert.are.equal(800, repaints[1].y)
+        -- whitened first: repainted over itself, the rounded corners darkened
+        assert.are.equal(1, #cleared)
+        assert.are.same({ 120, 800 }, { cleared[1][1], cleared[1][2] })
         assert.are.equal(1, #dirty)
         assert.is_nil(dirty[1].w)
         assert.are.equal("ui", dirty[1].mode)

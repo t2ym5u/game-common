@@ -6,6 +6,7 @@ local Geom            = require("ui/geometry")
 local InputContainer  = require("ui/widget/container/inputcontainer")
 local RenderText      = require("ui/rendertext")
 local UIManager       = require("ui/uimanager")
+local GameDisplay     = require("game_display")
 
 local Screen = Device.screen
 
@@ -57,6 +58,11 @@ end
 -- Subclasses may call:
 --   :getCellRect(row, col)     — returns {x, y, w, h} of a cell in paint coords
 --   :refresh()
+--   :lineWidth(w)              — a line width of the game's own (e.g. a
+--                                share of the cell) scaled to the Display
+--                                setting's grid lines. Not for Size.line.*:
+--                                the screen already scales those while the
+--                                board paints (game_display.lua withLines)
 -- ---------------------------------------------------------------------------
 
 local GridWidgetBase = InputContainer:extend{
@@ -107,10 +113,16 @@ end
 
 -- Auto-size number and note fonts to fit within a single cell.
 -- Uses binary search to minimise Font:getFace() calls (O(log n) vs O(n)).
+-- Larger text (Display setting, game_display.lua) takes its room from the
+-- margin around the glyph: the padding is divided by the text scale and the
+-- safety step off the fitted size is dropped. At the default scale (1) the
+-- sizes are exactly the ones before the setting existed.
 function GridWidgetBase:_initFonts()
     local cell_w = self.cell_w
     local cell_h = self.cell_h
     local min_cell = math.min(cell_w, cell_h)
+    local scale = GameDisplay.cellTextScale()
+    local big   = scale > 1
 
     local function bsearchFont(font_name, lo, hi, max_w, max_h, sample)
         local best = lo
@@ -138,12 +150,13 @@ function GridWidgetBase:_initFonts()
     local number_sample = string.rep("8", #tostring(self.max_value or 9))
 
     -- Main number font: fits in the full cell (keep same -2 safety margin)
-    local num_padding = math.max(2, math.floor(min_cell / 9))
+    local num_padding = big and math.max(1, math.floor(min_cell / (9 * scale)))
+                            or math.max(2, math.floor(min_cell / 9))
     local num_safety  = math.max(1, math.floor(min_cell / 20))
     local max_nw = math.max(1, math.floor(cell_w - 2 * num_padding - num_safety))
     local max_nh = math.max(1, math.floor(cell_h - 2 * num_padding - num_safety))
     local num_hi = math.max(10, math.floor(min_cell))
-    local num_size = math.max(10, bsearchFont("cfont", 10, num_hi, max_nw, max_nh, number_sample) - 2)
+    local num_size = math.max(10, bsearchFont("cfont", 10, num_hi, max_nw, max_nh, number_sample) - (big and 0 or 2))
     self.number_face    = Font:getFace("cfont", num_size)
     self.number_padding = num_padding
 
@@ -153,14 +166,18 @@ function GridWidgetBase:_initFonts()
     local mini_w = cell_w / 3
     local mini_h = cell_h / 3
     local min_mini = math.min(mini_w, mini_h)
-    local note_padding = math.max(1, math.floor(min_mini / 8))
+    local note_padding = math.max(1, math.floor(min_mini / (8 * scale)))
     local note_safety  = math.max(1, math.floor(min_mini / 18))
     local max_mw = math.max(1, math.floor(mini_w - 2 * note_padding - note_safety))
     local max_mh = math.max(1, math.floor(mini_h - 2 * note_padding - note_safety))
     local note_hi = math.max(8, math.floor(min_mini))
-    local note_size = math.max(8, bsearchFont("smallinfofont", 8, note_hi, max_mw, max_mh, "8") - 1)
+    local note_size = math.max(8, bsearchFont("smallinfofont", 8, note_hi, max_mw, max_mh, "8") - (big and 0 or 1))
     self.note_face    = Font:getFace("smallinfofont", note_size)
     self.note_padding = note_padding
+end
+
+function GridWidgetBase:lineWidth(w)
+    return GameDisplay.lineWidth(w)
 end
 
 -- ---------------------------------------------------------------------------
