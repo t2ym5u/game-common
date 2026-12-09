@@ -7,7 +7,7 @@
 -- (the spec checks the list against the directory too).
 return {
     lib     = "game-common",
-    version = "1.24.0",
+    version = "1.25.0",
     modules = {
         "board_zoom", "daily_seed", "duo", "game_categories", "game_display", "games_menu", "gen_progress",
         "grid_topology", "grid_utils", "grid_widget_base", "hex_grid", "hex_widget_base", "hint", "i18n", "keyboard_widget",
@@ -16,5 +16,5 @@ return {
         "undo_stack",
     },
     -- Also shipped, verbatim, by sudoku-common: its copy is as good as ours.
-    shared = { stats_exporter = true, puzzle_stats = true, game_display = true },
+    shared = { stats_exporter = true, puzzle_stats = true, game_display = true, board_zoom = true },
 }

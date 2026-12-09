@@ -177,6 +177,91 @@ describe("BoardZoom", function()
         assert.are.same({ 400, 260 }, { built[1].events[1].args.pos.x, built[1].events[1].args.pos.y })
     end)
 
+    it("keeps right and bottom strips in place too, showing the copy's own end", function()
+        -- The copy is 1400 px: its last 50 px (right) and 40 px (bottom) are clues.
+        local zoom, w, _scr, _settings, built = zoomed({ frozen = function() return 0, 30, 50, 40 end })
+        assert.are.same({ 0, 30, 50, 40 }, { zoom.fl, zoom.ft, zoom.fr, zoom.fb })
+        zoom:setOffsets(300, 200)
+        assert.are.same({ 1360, 1360 }, { zoom:viewToBig(660, 660) })  -- bottom-right corner
+        assert.are.same({ 1360, 10 }, { zoom:viewToBig(660, 10) })     -- top-right corner
+        assert.are.same({ 1360, 300 }, { zoom:viewToBig(660, 100) })   -- right strip scrolls down only
+        assert.are.same({ 400, 1360 }, { zoom:viewToBig(100, 660) })   -- bottom strip scrolls across only
+        assert.are.same({ 400, 300 }, { zoom:viewToBig(100, 100) })    -- the board
+        assert.are.same({ 949, 859 }, { zoom:viewToBig(649, 659) })    -- last pixel of the board
+        tap(w, 20 + 690, 100 + 690)
+        assert.are.same({ 1390, 1390 }, { built[1].events[1].args.pos.x, built[1].events[1].args.pos.y })
+        -- Painted in parts: each one at its own place in the copy.
+        local big, ats = built[1], {}
+        big.paintTo = function(_self, _bb, x, y) ats[#ats + 1] = x .. "," .. y end
+        w:paintTo({ getType = function() return 1 end, blitFrom = function() end }, 20, 100)
+        table.sort(ats)
+        -- Rows: top strip (y 0), board (-(30 + 200)), bottom strip (-(1400 - 40));
+        -- columns: board (-300), right strip (-(1400 - 50)); no left strip.
+        assert.are.same({ "-1350,-1360", "-1350,-230", "-1350,0", "-300,-1360", "-300,-230", "-300,0" }, ats)
+    end)
+
+    it("drops the second strip of an axis when both take more than half the view", function()
+        local zoom = zoomed({ frozen = function() return 200, 100, 151, 250 end })
+        assert.are.same({ 200, 100, 0, 250 }, { zoom.fl, zoom.ft, zoom.fr, zoom.fb })
+    end)
+
+    it("with frozen strips, moves by whole cells, so no clue is cut by a corner", function()
+        -- A copy of 1400 px: clues 100 px left and top, then cells of 70 px.
+        local zoom = zoomed({
+            frozen = function() return 100, 100 end,
+            locate = function(_big, r, c) return 100 + (c - 1) * 70, 100 + (r - 1) * 70, 70, 70 end,
+        })
+        assert.is_true(zoom.snapping)
+        local function off() local x, y = zoom:offsets(); return { x, y } end
+        zoom:setOffsets(100, 30)                 -- nearest edges: 1 cell, 0 cells
+        assert.are.same({ 70, 0 }, off())
+        assert.are.same({ 170, 100 }, { zoom:viewToBig(100, 100) }) -- a cell's corner
+        zoom:panBy(-36, -36)                     -- half a cell and a bit: one more
+        assert.are.same({ 140, 70 }, off())
+        assert.is_false(zoom:panBy(-20, 0))      -- under half a cell: stays
+        -- The room ends on a cell edge, past the board's end (1400 - 700 = 700).
+        local mx, my = select(3, zoom:extent())
+        assert.are.same({ 700, 700 }, { mx, my }) -- 700 is a cell edge: 10 × 70
+        zoom:panBy(-5000, -5000)
+        assert.are.same({ 700, 700 }, off())
+        -- Off the grid's pitch: the room runs on to the next edge.
+        local z2 = zoomed({
+            frozen = function() return 100, 100 end,
+            locate = function(_big, r, c) return 100 + (c - 1) * 75, 100 + (r - 1) * 75, 75, 75 end,
+        })
+        assert.are.same({ 750, 750 }, { select(3, z2:extent()) })
+        -- Strips frozen at the end only (Tents): the last stop is the board's
+        -- end, flush against them.
+        local z4 = zoomed({
+            frozen = function() return 0, 0, 100, 100 end,
+            locate = function(_big, r, c) return (c - 1) * 75, (r - 1) * 75, 75, 75 end,
+        })
+        assert.are.same({ 700, 700 }, { select(3, z4:extent()) })
+        z4:panBy(-5000, -5000)
+        local ox4, oy4 = z4:offsets()
+        assert.are.same({ 700, 700 }, { ox4, oy4 })
+        z4:panBy(30, 30)                         -- back to the nearest edge: 675
+        ox4, oy4 = z4:offsets()
+        assert.are.same({ 675, 675 }, { ox4, oy4 })
+        -- Without frozen strips (or a locate), the view moves freely.
+        local z3 = zoomed({ locate = function(_big, r, c) return (c - 1) * 70, (r - 1) * 70, 70, 70 end })
+        assert.is_false(z3.snapping)
+        z3:setOffsets(33, 45)
+        local ox, oy = z3:offsets()
+        assert.are.same({ 33, 45 }, { ox, oy })
+    end)
+
+    it("reveals a cell given by a single index (Havannah, Y)", function()
+        local zoom = zoomed({ locate = function(_big, i) return (i - 1) * 70, 0, 70, 70 end })
+        assert.is_false(zoom:reveal(1))
+        assert.is_true(zoom:reveal(19))
+        local ox, oy = zoom:offsets()
+        assert.are.same({ 700, 0 }, { ox, oy })
+        -- Without a locate, a single index cannot be placed.
+        local z2 = zoomed()
+        assert.is_false(z2:reveal(19))
+    end)
+
     it("drops a frozen strip wider than half the view", function()
         local zoom = zoomed({ frozen = function() return 351, 350 end })
         assert.are.equal(0, zoom.fl)
@@ -242,6 +327,30 @@ describe("BoardZoom", function()
         assert.are.same({ 0, 700 }, { ox, oy })
         zoom:setOn(false)
         assert.is_false(zoom:reveal(1, 19))
+    end)
+
+    it("turns what the copy refreshes itself into a repaint of the view", function()
+        local zoom, _w, scr, _settings, built = zoomed()
+        dirty = {}
+        built[1]:refresh()
+        assert.are.equal(1, #dirty)
+        assert.are.equal(scr, dirty[1].w)
+        local _mode, rect = dirty[1].f()
+        assert.are.same({ 20, 100, 700, 700 }, { rect.x, rect.y, rect.w, rect.h })
+        assert.is_truthy(zoom)
+    end)
+
+    it("keeps the choice through opts.setting when given", function()
+        local kept = true
+        local scr = screen()
+        scr.plugin = nil
+        local zoom = BoardZoom.attach(scr, widget(700), {
+            cell = 30, build = function(s) return widget(math.floor(700 * s)) end,
+            setting = { get = function() return kept end, set = function(v) kept = v end },
+        })
+        assert.is_true(zoom.on)
+        zoom:toggle()
+        assert.is_false(kept)
     end)
 
     it("toggles from the menu, keeps the choice and says once how to move", function()

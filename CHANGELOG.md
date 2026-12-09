@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.25.0] - 2026-12-09
+
+### Added
+- `board_zoom.lua`: `frozen` strips on any side: `frozen(big)` returns
+  left, top, right, bottom (Tents: right and bottom; Magnets: all four).
+  A right or bottom strip shows the copy's own end and scrolls along with
+  the board on the other axis. A strip is kept while the strips of its axis
+  take at most half the view (left and top first).
+- `board_zoom.lua`: `reveal(i)` for boards whose cells have a single index
+  (Havannah), given a `locate(big, i)`.
+- `board_zoom.lua`: `opts.setting = { get, set }` keeps the choice where the
+  plugin has no `getSetting` (the sudoku variants' own settings file).
+- `board_zoom.lua` is shipped verbatim by sudoku-common too (`shared` in both
+  version files); its three strings moved from `i18n.lua` into the module
+  (`STRINGS`, checked by `scripts/dev/check_i18n.sh`).
+
+### Changed
+- `board_zoom.lua`: with frozen strips (and a `locate`), the view moves by
+  whole cells. With a strip frozen at the start of an axis (left, top) its
+  room ends on a cell edge too, a little past the board's end (left blank,
+  the dashes stopping with the board); otherwise the last stop is the
+  board's end.
+- `board_zoom.lua`: what the magnified copy refreshes itself (a widget whose
+  own tap handler calls `refresh()`) repaints the view through the screen.
+
+### Fixed
+- `board_zoom.lua`: a nonogram row half scrolled under the frozen corner left
+  a sliver of its clue (a thin line) under that corner; the view now never
+  stops half way through a row or column when clues are frozen.
+
 ## [1.24.0] - 2026-12-09
 
 ### Added

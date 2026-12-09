@@ -9,7 +9,9 @@
 -- gestures (tap, long press, taps on edges) work unchanged and act on the
 -- same board. Dragging on the board (a swipe or a slow drag) moves the view,
 -- the board following the finger. A grey dashed edge marks each side where
--- the board goes on. Clue strips (nonograms) can stay in view: `frozen`.
+-- the board goes on. Clue strips (nonograms, Tents, Magnets) can stay in
+-- view on any side: `frozen`; the view then moves by whole cells, so a clue
+-- is never cut in half against a frozen corner.
 --
 -- Only boards whose cells are under TARGET_MM get it: attach() returns nil
 -- for the others and changes nothing, so small boards draw and behave
@@ -30,7 +32,10 @@
 --       share  = { "suggestion" },       -- optional: widget fields the screen sets
 --                                        -- after building it, copied before painting
 --       locate = function(big, r, c) return x, y, w, h end, -- optional, see reveal()
---       frozen = function(big) return left, top end,       -- optional strips kept in view
+--       frozen = function(big) return left, top, right, bottom end, -- optional strips
+--                                        -- kept in view (nil or 0: none on that side)
+--       setting = { get = fn(), set = fn(on) }, -- optional: where the choice is
+--                                        -- kept, when the plugin has no getSetting
 --   })
 --
 -- ScreenBase then adds "Zoom in on the board" / "Show the whole board" to the
@@ -64,8 +69,24 @@ BoardZoom.MIN_SCALE = 1.5
 BoardZoom.MAX_SCALE = 3
 BoardZoom.SETTING   = "board_zoom"
 
+-- Translations, kept here rather than in game-common's i18n.lua because
+-- sudoku-common ships this module too and has no i18n table of its own;
+-- scripts/dev/check_i18n.sh checks them with the rest.
+local STRINGS = {
+    ["Zoom in on the board"] = { fr = "Agrandir le plateau", es = "Ampliar el tablero", de = "Spielfeld vergrößern" },
+    ["Show the whole board"] = { fr = "Voir tout le plateau", es = "Ver todo el tablero", de = "Ganzes Spielfeld zeigen" },
+    ["Drag the board to see the rest of it."] = { fr = "Faites glisser le plateau pour voir le reste.", es = "Arrastre el tablero para ver el resto.", de = "Spielfeld ziehen, um den Rest zu sehen." },
+}
+BoardZoom.STRINGS = STRINGS
+
+local extended = false
 local function tr()
-    return require("i18n")
+    local _ = require("i18n")
+    if not extended and type(_.extend) == "function" then
+        extended = true
+        _.extend(STRINGS)
+    end
+    return _
 end
 
 local function mmToPx(mm, dpi)
@@ -114,7 +135,12 @@ function BoardZoom.attach(screen, widget, opts)
         screen._board_zoom_pos = pos
     end
     local plugin = screen.plugin
-    local on = plugin and plugin.getSetting and plugin:getSetting(BoardZoom.SETTING, false) or false
+    local on
+    if opts.setting then
+        on = opts.setting.get()
+    else
+        on = plugin and plugin.getSetting and plugin:getSetting(BoardZoom.SETTING, false)
+    end
 
     local self = setmetatable({
         screen = screen,
@@ -127,6 +153,7 @@ function BoardZoom.attach(screen, widget, opts)
         cell   = opts.cell,
         pos    = pos,
         on     = on and true or false,
+        setting = opts.setting,
     }, BoardZoom)
 
     local own_paint, own_gesture = widget.paintTo, widget.onGesture
@@ -148,6 +175,15 @@ local function sizeOf(w)
     return d.w, d.h
 end
 
+-- A frozen strip is kept while the strips on its axis take at most half the
+-- view; the first side's strip wins (left over right, top over bottom).
+local function keep(a, b, v)
+    a, b = math.floor(tonumber(a) or 0), math.floor(tonumber(b) or 0)
+    if a < 0 or a > v / 2 then a = 0 end
+    if b < 0 or a + b > v / 2 then b = 0 end
+    return a, b
+end
+
 -- The magnified copy of the widget, built the first time it is needed, and
 -- the strips it keeps in view (clamped to half the view, or dropped).
 function BoardZoom:big()
@@ -155,20 +191,61 @@ function BoardZoom:big()
     if not big then
         big = self.build(self.scale)
         self._big = big
-        local fl, ft = 0, 0
-        if self.frozen then fl, ft = self.frozen(big) end
+        -- The copy is never on screen: what it refreshes itself (a widget
+        -- whose own tap handler calls refresh()) is the view.
+        big.refresh = function() self:refresh() end
+        local fl, ft, fr, fb
+        if self.frozen then fl, ft, fr, fb = self.frozen(big) end
         local vw, vh = sizeOf(self.widget)
-        self.fl = (fl or 0) <= vw / 2 and math.floor(fl or 0) or 0
-        self.ft = (ft or 0) <= vh / 2 and math.floor(ft or 0) or 0
+        self.fl, self.fr = keep(fl, fr, vw)
+        self.ft, self.fb = keep(ft, fb, vh)
+        -- With strips kept in view the view moves by whole cells (snap()).
+        self.snapping = self.locate ~= nil and (self.fl + self.ft + self.fr + self.fb) > 0
     end
     return big
 end
 
+-- The offset (along x, or y when `vertical`) that puts the edge of cell k
+-- (0 = the first) at the start of the moving part of the view.
+function BoardZoom:cellEdge(k, vertical)
+    local big = self:big()
+    if vertical then
+        local _x, y = self.locate(big, k + 1, 1)
+        return y - self.ft
+    end
+    local x = self.locate(big, 1, k + 1)
+    return x - self.fl
+end
+
+-- The cell edge nearest to `o` (nearest at or after it when `up`).
+function BoardZoom:snap(o, vertical, up)
+    local big = self:big()
+    local x0, y0, w, h = self.locate(big, 1, 1)
+    local first = vertical and (y0 - self.ft) or (x0 - self.fl)
+    local pitch = vertical and h or w
+    if not (pitch and pitch > 0) then return o end
+    local k = (o - first) / pitch
+    k = up and math.ceil(k) or math.floor(k + 0.5)
+    local e = self:cellEdge(k, vertical)
+    -- The pitch is rounded: step to the next edge when this one falls short.
+    if up and e < o then e = self:cellEdge(k + 1, vertical) end
+    return e
+end
+
 -- The view's size (the board widget's own) and the room it has to move in.
+-- Moving by whole cells with a strip frozen at the start of an axis (left,
+-- top), the room ends on a cell edge too, so that the last stop does not cut
+-- a cell against that strip: it may go a little past the board's end (blank
+-- there). Without one, the last stop is the board's end itself.
 function BoardZoom:extent()
     local vw, vh = sizeOf(self.widget)
     local bw, bh = sizeOf(self:big())
-    return vw, vh, math.max(0, bw - vw), math.max(0, bh - vh)
+    local mx, my = math.max(0, bw - vw), math.max(0, bh - vh)
+    if self.snapping then
+        if mx > 0 and self.fl > 0 then mx = math.max(mx, math.floor(self:snap(mx, false, true) + 0.5)) end
+        if my > 0 and self.ft > 0 then my = math.max(my, math.floor(self:snap(my, true, true) + 0.5)) end
+    end
+    return vw, vh, mx, my
 end
 
 -- Offsets of the view inside the magnified board, in its pixels.
@@ -181,6 +258,9 @@ end
 function BoardZoom:setOffsets(ox, oy)
     local mx, my = select(3, self:extent())
     local old_x, old_y = self:offsets()
+    if self.snapping then
+        ox, oy = self:snap(ox, false), self:snap(oy, true)
+    end
     ox, oy = clamp(math.floor(ox + 0.5), 0, mx), clamp(math.floor(oy + 0.5), 0, my)
     self.pos.fx = mx > 0 and ox / mx or 0
     self.pos.fy = my > 0 and oy / my or 0
@@ -189,10 +269,14 @@ end
 
 -- A point of the view (relative to its top-left corner) in the magnified
 -- copy's own coordinates (its top-left corner at 0, 0). Frozen strips do
--- not move.
+-- not move: a right or bottom strip shows the copy's own right or bottom end.
 function BoardZoom:viewToBig(vx, vy)
     local ox, oy = self:offsets()
-    return vx < self.fl and vx or vx + ox, vy < self.ft and vy or vy + oy
+    local vw, vh = sizeOf(self.widget)
+    local bw, bh = sizeOf(self:big())
+    local x = (vx < self.fl and vx) or (self.fr > 0 and vx >= vw - self.fr and vx - vw + bw) or vx + ox
+    local y = (vy < self.ft and vy) or (self.fb > 0 and vy >= vh - self.fb and vy - vh + bh) or vy + oy
+    return x, y
 end
 
 -- ---------------------------------------------------------------------------
@@ -222,6 +306,21 @@ local function clippedTarget(tmp, vw, vh)
     return proxy
 end
 
+-- One axis of a view with frozen strips: { view position, length, position
+-- in the magnified copy } of the start strip, the moving part and the end
+-- strip (v: the view's length, b: the copy's, f0/f1: the strips, o: the
+-- offset). The moving part never shows the copy's end strip (the room may
+-- run past it when the view moves by whole cells).
+local function bands(v, b, f0, f1, o)
+    local mid = v - f0 - f1
+    if f1 > 0 then mid = math.max(0, math.min(mid, b - f1 - f0 - o)) end
+    return {
+        { 0,      f0,  0 },
+        { f0,     mid, f0 + o },
+        { v - f1, f1,  b - f1 },
+    }
+end
+
 -- Paints the part of `big` at (bx, by) of its own coordinates into the
 -- rectangle (x, y, w, h) of tmp, through a buffer of its own (a
 -- blitbuffer viewport does not clip its fills to itself).
@@ -247,42 +346,53 @@ function BoardZoom:paintTo(bb, x, y)
         for _i, k in ipairs(self.share) do big[k] = w[k] end
     end
     local ox, oy, mx, my = self:offsets()
-    local fl, ft = self.fl, self.ft
+    local fl, ft, fr, fb = self.fl, self.ft, self.fr, self.fb
 
     local tmp = Blitbuffer.new(vw, vh, bb:getType())
     tmp:fill(Blitbuffer.COLOR_WHITE)
-    if fl == 0 and ft == 0 then
+    if fl == 0 and ft == 0 and fr == 0 and fb == 0 then
         big:paintTo(clippedTarget(tmp, vw, vh), -ox, -oy)
     else
-        paintPart(big, tmp, fl, ft, vw - fl, vh - ft, fl + ox, ft + oy) -- the board
-        paintPart(big, tmp, fl, 0, vw - fl, ft, fl + ox, 0)              -- top strip
-        paintPart(big, tmp, 0, ft, fl, vh - ft, 0, ft + oy)              -- left strip
-        paintPart(big, tmp, 0, 0, fl, ft, 0, 0)                          -- corner
+        -- Up to 3 × 3 parts: the frozen strips, their corners, the board.
+        local bw, bh = sizeOf(big)
+        local cols = bands(vw, bw, fl, fr, ox)
+        local rows = bands(vh, bh, ft, fb, oy)
+        for _i, row in ipairs(rows) do
+            for _j, col in ipairs(cols) do
+                paintPart(big, tmp, col[1], row[1], col[2], row[2], col[3], row[3])
+            end
+        end
     end
-    self:paintEdges(tmp, vw, vh, ox > 0, ox < mx, oy > 0, oy < my)
+    -- Past the board's end (the room of a view moving by whole cells) the
+    -- dashes stop with the board.
+    local bw, bh = sizeOf(big)
+    self:paintEdges(tmp, vw, vh, ox > 0, ox < mx, oy > 0, oy < my, math.min(vw, bw - ox), math.min(vh, bh - oy))
     bb:blitFrom(tmp, x, y, 0, 0, vw, vh)
     tmp:free()
 end
 
--- Grey dashes along each side of the view where the board goes on (after
--- the frozen strips, for the left and top sides). Real edges keep the
--- board's own border, so the two never look alike.
-function BoardZoom:paintEdges(bb, vw, vh, left, right, top, bottom)
+-- Grey dashes along each side of the view where the board goes on (inside
+-- the frozen strips). Real edges keep the board's own border, so the two
+-- never look alike. end_w, end_h: where the board ends in the view, when
+-- the view runs past it (by default the view's own size).
+function BoardZoom:paintEdges(bb, vw, vh, left, right, top, bottom, end_w, end_h)
     local t    = math.max(3, math.floor(math.min(vw, vh) / 150))
     local dash = 3 * t
     local gap  = 2 * t
     local c    = Blitbuffer.COLOR_DARK_GRAY
     local fl, ft = self.fl or 0, self.ft or 0
+    local xe = (end_w or vw) - (self.fr or 0)
+    local ye = (end_h or vh) - (self.fb or 0)
     local function hline(y0)
-        for x0 = fl, vw - 1, dash + gap do bb:paintRect(x0, y0, math.min(dash, vw - x0), t, c) end
+        for x0 = fl, xe - 1, dash + gap do bb:paintRect(x0, y0, math.min(dash, xe - x0), t, c) end
     end
     local function vline(x0)
-        for y0 = ft, vh - 1, dash + gap do bb:paintRect(x0, y0, t, math.min(dash, vh - y0), c) end
+        for y0 = ft, ye - 1, dash + gap do bb:paintRect(x0, y0, t, math.min(dash, ye - y0), c) end
     end
     if top    then hline(ft) end
-    if bottom then hline(vh - t) end
+    if bottom then hline(ye - t) end
     if left   then vline(fl) end
-    if right  then vline(vw - t) end
+    if right  then vline(xe - t) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -362,7 +472,11 @@ function BoardZoom:setOn(on)
     self.on = on
     self._pan_from = nil
     local plugin = self.screen.plugin
-    if plugin and plugin.saveSetting then plugin:saveSetting(BoardZoom.SETTING, on) end
+    if self.setting then
+        self.setting.set(on)
+    elseif plugin and plugin.saveSetting then
+        plugin:saveSetting(BoardZoom.SETTING, on)
+    end
     -- Either way the screen repaints the board's rectangle; zoomed out, the
     -- widget's own paintTo places itself again.
     self:refresh()
@@ -388,10 +502,11 @@ end
 -- Moves the view so the cell (r, c) shows, centred, when it is not in view
 -- already (a hint pointing at it). Its place in the magnified copy comes from
 -- opts.locate(big, r, c) -> x, y, w, h, else from HexWidgetBase's
--- cellCenter or GridWidgetBase's getCellRect. Does not repaint: the caller
--- does. Returns true when the view moved.
+-- cellCenter or GridWidgetBase's getCellRect. A board whose cells have a
+-- single index (Havannah, Y) passes it alone: reveal(i), locate(big, i).
+-- Does not repaint: the caller does. Returns true when the view moved.
 function BoardZoom:reveal(r, c)
-    if not self.on or not r or not c then return false end
+    if not self.on or not r or (not c and not self.locate) then return false end
     local big = self:big()
     local x, y, w, h
     if self.locate then
@@ -409,10 +524,11 @@ function BoardZoom:reveal(r, c)
     local vw, vh = self:extent()
     local ox, oy = self:offsets()
     local fl, ft = self.fl, self.ft
+    local xe, ye = vw - self.fr, vh - self.fb
     -- The cell's place in the view, frozen strips aside.
     local sx, sy = x - ox, y - oy
-    if sx >= fl and sy >= ft and sx + w <= vw and sy + h <= vh then return false end
-    return self:setOffsets(x + w / 2 - (fl + vw) / 2, y + h / 2 - (ft + vh) / 2)
+    if sx >= fl and sy >= ft and sx + w <= xe and sy + h <= ye then return false end
+    return self:setOffsets(x + w / 2 - (fl + xe) / 2, y + h / 2 - (ft + ye) / 2)
 end
 
 return BoardZoom
